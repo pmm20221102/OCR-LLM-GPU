@@ -1,0 +1,1452 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rechnungs-OCR + LLM-Extraktionssystem</title>
+    <style>
+        :root {
+            --bg-1: #0f172a;
+            --bg-2: #1e293b;
+            --panel: rgba(255, 255, 255, 0.96);
+            --panel-soft: #f8fafc;
+            --border: #dbe3ef;
+            --text: #0f172a;
+            --muted: #64748b;
+            --brand: #2563eb;
+            --brand-2: #7c3aed;
+            --success: #16a34a;
+            --warning: #f59e0b;
+            --danger: #dc2626;
+            --soft-green: #ecfdf3;
+            --soft-blue: #eff6ff;
+            --soft-amber: #fffbeb;
+            --soft-red: #fef2f2;
+        }
+
+        * { box-sizing: border-box; }
+        html, body { min-height: 100%; }
+
+        body {
+            margin: 0;
+            font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+            color: var(--text);
+            background:
+                radial-gradient(circle at top left, rgba(37, 99, 235, 0.24), transparent 35%),
+                radial-gradient(circle at top right, rgba(124, 58, 237, 0.22), transparent 30%),
+                linear-gradient(160deg, #081120 0%, #111827 100%);
+            padding: 24px;
+        }
+
+        .shell { max-width: 1500px; margin: 0 auto; }
+
+        .hero {
+            display: flex;
+            justify-content: space-between;
+            gap: 24px;
+            align-items: flex-end;
+            margin-bottom: 20px;
+            color: white;
+        }
+
+        .hero h1 {
+            margin: 0 0 8px;
+            font-size: clamp(2rem, 3vw, 3rem);
+            letter-spacing: 0.02em;
+        }
+
+        .hero p {
+            margin: 0;
+            color: rgba(255, 255, 255, 0.78);
+            line-height: 1.6;
+            max-width: 820px;
+        }
+
+        .hero-badges { display: flex; gap: 10px; flex-wrap: wrap; }
+
+        .pill {
+            padding: 8px 12px;
+            border-radius: 999px;
+            font-size: 0.88rem;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            background: rgba(255, 255, 255, 0.08);
+            color: rgba(255, 255, 255, 0.92);
+            backdrop-filter: blur(12px);
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: 390px 1fr;
+            gap: 20px;
+            align-items: start;
+        }
+
+        @media (max-width: 1200px) { .grid { grid-template-columns: 1fr; } }
+
+        .card {
+            background: var(--panel);
+            border: 1px solid rgba(255, 255, 255, 0.5);
+            border-radius: 20px;
+            box-shadow: 0 18px 60px rgba(15, 23, 42, 0.28);
+            overflow: hidden;
+        }
+
+        .card-header {
+            padding: 18px 22px;
+            border-bottom: 1px solid var(--border);
+            background: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
+        }
+
+        .card-header h2 { margin: 0; font-size: 1.15rem; color: #0f172a; }
+
+        .card-header .sub {
+            margin-top: 6px;
+            color: var(--muted);
+            font-size: 0.92rem;
+            line-height: 1.5;
+        }
+
+        .card-body { padding: 20px 22px 22px; }
+
+        .upload-area {
+            border: 1.5px dashed #b6c8f7;
+            border-radius: 18px;
+            background: linear-gradient(180deg, #f8fbff 0%, #edf4ff 100%);
+            padding: 26px 18px;
+            text-align: center;
+            cursor: pointer;
+            transition: 0.25s ease;
+        }
+
+        .upload-area:hover,
+        .upload-area.dragover {
+            transform: translateY(-1px);
+            border-color: var(--brand);
+            box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.12);
+        }
+
+        .upload-icon {
+            width: 78px;
+            height: 78px;
+            margin: 0 auto 12px;
+            border-radius: 22px;
+            display: grid;
+            place-items: center;
+            font-size: 2rem;
+            background: white;
+            box-shadow: 0 12px 30px rgba(37, 99, 235, 0.12);
+        }
+
+        .upload-title { font-weight: 700; font-size: 1.05rem; margin-bottom: 6px; color: #0f172a; }
+        .upload-desc { color: var(--muted); font-size: 0.94rem; line-height: 1.5; }
+        #fileInput { display: none; }
+
+        .file-chip {
+            display: none;
+            margin-top: 16px;
+            padding: 12px 14px;
+            border-radius: 14px;
+            background: #eefbf2;
+            color: #166534;
+            border: 1px solid #ccefd7;
+            font-size: 0.95rem;
+        }
+
+        .file-chip.show { display: block; }
+
+        .controls { display: flex; gap: 10px; margin-top: 16px; }
+
+        button {
+            border: none;
+            border-radius: 12px;
+            padding: 12px 16px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: 0.2s ease;
+            font-size: 0.95rem;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, var(--brand) 0%, var(--brand-2) 100%);
+            color: white;
+            flex: 1;
+        }
+
+        .btn-secondary {
+            background: #edf2ff;
+            color: #334155;
+            flex: 0 0 108px;
+        }
+
+        .btn-primary:hover:not(:disabled),
+        .btn-secondary:hover:not(:disabled),
+        .btn-export:hover,
+        .btn-json:hover { transform: translateY(-1px); }
+
+        button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+        .progress-wrap { display: none; margin-top: 16px; }
+        .progress-wrap.show { display: block; }
+        .progress-bar { height: 10px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
+        .progress-fill { height: 100%; width: 0; border-radius: 999px; background: linear-gradient(90deg, var(--brand) 0%, #22c55e 100%); transition: width 0.25s ease; }
+        .progress-text { margin-top: 8px; text-align: center; color: var(--muted); font-size: 0.9rem; }
+
+        .notice,
+        .error { margin-top: 16px; padding: 12px 14px; border-radius: 14px; display: none; line-height: 1.55; }
+        .notice.show,
+        .error.show { display: block; }
+        .notice { background: var(--soft-blue); color: #1d4ed8; border: 1px solid #bfdbfe; }
+        .error { background: var(--soft-red); color: #b91c1c; border: 1px solid #fecaca; }
+
+        .results-shell { display: none; padding: 0; }
+        .results-shell.show { display: block; }
+
+        .results-top {
+            padding: 20px 22px;
+            border-bottom: 1px solid var(--border);
+            background: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
+        }
+
+        .result-status-row {
+            display: flex;
+            justify-content: space-between;
+            gap: 14px;
+            align-items: flex-start;
+            flex-wrap: wrap;
+        }
+
+        .result-title { display: flex; flex-direction: column; gap: 8px; }
+        .result-title .headline { font-size: 1.25rem; font-weight: 800; color: #0f172a; }
+        .result-title .meta { color: var(--muted); font-size: 0.94rem; }
+
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 14px;
+            border-radius: 999px;
+            font-weight: 800;
+            font-size: 0.9rem;
+            letter-spacing: 0.01em;
+        }
+
+        .status-success { background: #dcfce7; color: #166534; }
+        .status-partial { background: #fef3c7; color: #92400e; }
+        .status-failed { background: #fee2e2; color: #991b1b; }
+
+        .summary-strip {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 12px;
+            margin-top: 16px;
+        }
+
+        @media (max-width: 900px) { .summary-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+        .summary-card {
+            padding: 14px 16px;
+            border-radius: 16px;
+            background: white;
+            border: 1px solid var(--border);
+            min-height: 82px;
+        }
+
+        .summary-card .label { color: var(--muted); font-size: 0.84rem; margin-bottom: 6px; }
+        .summary-card .value { font-size: 1rem; font-weight: 800; color: #0f172a; word-break: break-word; }
+
+        .dashboard { padding: 20px 22px 22px; }
+
+        .section-title {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 12px;
+        }
+
+        .section-title h3 { margin: 0; font-size: 1.05rem; color: #0f172a; }
+        .section-title span { color: var(--muted); font-size: 0.88rem; }
+
+        .panel {
+            border: 1px solid var(--border);
+            border-radius: 18px;
+            background: white;
+            padding: 16px;
+            margin-bottom: 16px;
+        }
+
+        .info-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 12px;
+        }
+
+        @media (max-width: 900px) { .info-grid { grid-template-columns: 1fr; } }
+
+        .kv-card {
+            background: var(--panel-soft);
+            border-radius: 14px;
+            border: 1px solid #e5edf7;
+            padding: 12px 14px;
+        }
+
+        .kv-card .k { color: #64748b; font-size: 0.84rem; margin-bottom: 6px; }
+        .kv-card .v { color: #0f172a; font-size: 0.95rem; font-weight: 700; line-height: 1.45; word-break: break-word; }
+
+        .two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+        @media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
+
+        .party-card {
+            border: 1px solid var(--border);
+            border-radius: 18px;
+            padding: 16px;
+            background: linear-gradient(180deg, #ffffff 0%, #fbfdff 100%);
+        }
+
+        .party-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+        .party-head .icon {
+            width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
+            background: var(--soft-blue); color: var(--brand); font-weight: 800;
+        }
+        .party-head h4 { margin: 0; font-size: 1rem; color: #0f172a; }
+
+        .party-lines { display: grid; gap: 8px; }
+        .party-line { display: flex; justify-content: space-between; gap: 10px; font-size: 0.93rem; line-height: 1.5; }
+        .party-line .key { color: var(--muted); min-width: 84px; }
+        .party-line .val { color: #0f172a; font-weight: 700; text-align: right; word-break: break-word; }
+
+        .table-wrap {
+            overflow-x: auto;
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            background: white;
+        }
+
+        table { width: 100%; border-collapse: collapse; min-width: 760px; }
+        thead th {
+            background: #f8fbff; color: #475569; text-align: left; font-size: 0.84rem; font-weight: 800;
+            padding: 12px 14px; border-bottom: 1px solid var(--border);
+        }
+
+        tbody td {
+            padding: 12px 14px; border-bottom: 1px solid #edf2f7; font-size: 0.92rem; color: #0f172a; vertical-align: top;
+        }
+
+        tbody tr:nth-child(even) { background: #fcfdff; }
+
+        .amount-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+        @media (max-width: 900px) { .amount-grid { grid-template-columns: 1fr; } }
+
+        .amount-card {
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            background: var(--panel-soft);
+            padding: 14px 16px;
+        }
+
+        .amount-card .line {
+            display: flex; justify-content: space-between; gap: 14px; padding: 8px 0; font-size: 0.94rem;
+        }
+
+        .amount-card .line + .line { border-top: 1px dashed #d9e4f2; }
+        .amount-card .line .k { color: var(--muted); }
+        .amount-card .line .v { color: #0f172a; font-weight: 800; }
+
+        .confidence-badge {
+            display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 999px; font-size: 0.9rem; font-weight: 800;
+        }
+
+        .confidence-high { background: #dcfce7; color: #166534; }
+        .confidence-medium { background: #fef3c7; color: #92400e; }
+        .confidence-low { background: #fee2e2; color: #991b1b; }
+
+        .ocr-text,
+        .json-text {
+            background: #0b1220;
+            color: #d6e1ff;
+            border-radius: 16px;
+            padding: 16px;
+            line-height: 1.7;
+            font-family: "Cascadia Mono", "Consolas", "Courier New", monospace;
+            white-space: pre-wrap;
+            word-break: break-word;
+            max-height: 340px;
+            overflow: auto;
+        }
+
+        .tabs { display: flex; gap: 10px; margin: 10px 0 16px; flex-wrap: wrap; }
+        .tab-button {
+            flex: 0 0 auto; padding: 10px 16px; border-radius: 999px; background: #edf2ff; color: #334155;
+        }
+
+        .tab-button.active { background: linear-gradient(135deg, var(--brand) 0%, var(--brand-2) 100%); color: white; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+
+        .actions { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+
+        .analysis-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 14px;
+            margin-top: 16px;
+        }
+
+        @media (max-width: 900px) { .analysis-grid { grid-template-columns: 1fr; } }
+
+        .analysis-panel {
+            border: 1px solid var(--border);
+            border-radius: 18px;
+            background: linear-gradient(180deg, #ffffff 0%, #fbfdff 100%);
+            padding: 16px;
+            margin-top: 16px;
+        }
+
+        .analysis-summary {
+            background: var(--soft-blue);
+            color: #0f172a;
+            border: 1px solid #cde1ff;
+            border-radius: 14px;
+            padding: 14px;
+            line-height: 1.6;
+            font-weight: 600;
+        }
+
+        .field-confidence-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
+        }
+
+        @media (max-width: 900px) { .field-confidence-grid { grid-template-columns: 1fr; } }
+
+        .field-confidence-card {
+            border-radius: 14px;
+            padding: 12px 14px;
+            border: 1px solid var(--border);
+            background: white;
+        }
+
+        .field-confidence-card.green { background: var(--soft-green); border-color: #bbf7d0; }
+        .field-confidence-card.yellow { background: var(--soft-amber); border-color: #fde68a; }
+        .field-confidence-card.red { background: var(--soft-red); border-color: #fecaca; }
+
+        .field-confidence-top {
+            display: flex; justify-content: space-between; gap: 10px; align-items: center; margin-bottom: 8px;
+        }
+
+        .field-confidence-top .name { font-weight: 800; color: #0f172a; word-break: break-word; }
+        .field-confidence-top .score { font-weight: 800; white-space: nowrap; }
+        .field-confidence-reason { font-size: 0.9rem; color: #334155; line-height: 1.5; }
+        .field-confidence-evidence { margin-top: 8px; font-size: 0.82rem; color: #64748b; }
+
+        .reasoning-log { display: grid; gap: 10px; }
+
+        .reasoning-item {
+            display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px;
+            border-radius: 14px; background: var(--panel-soft); border: 1px solid #e7eef8;
+            line-height: 1.5;
+        }
+
+        .reasoning-icon {
+            width: 28px; height: 28px; border-radius: 999px; display: grid; place-items: center; flex: 0 0 28px;
+            font-weight: 800; background: white; border: 1px solid #d8e4f4;
+        }
+
+        .reasoning-item.good .reasoning-icon { color: var(--success); }
+        .reasoning-item.warn .reasoning-icon { color: var(--warning); }
+
+        .reasoning-text { color: #0f172a; font-weight: 600; }
+
+        .preview-stage {
+            position: relative;
+            min-height: 280px;
+            border-radius: 16px;
+            overflow: hidden;
+            border: 1px dashed #cbd5e1;
+            background: linear-gradient(180deg, #f8fbff 0%, #eef4ff 100%);
+        }
+
+        #previewCanvas {
+            width: 100%;
+            display: block;
+            background: white;
+        }
+
+        .preview-fallback {
+            position: absolute;
+            inset: 0;
+            display: grid;
+            place-items: center;
+            text-align: center;
+            color: #64748b;
+            padding: 20px;
+            line-height: 1.6;
+        }
+
+        .ocr-hint-chip {
+            display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 999px;
+            background: white; border: 1px solid #dbe3ef; font-size: 0.85rem; font-weight: 700;
+        }
+
+        .ocr-hint-chip.green { background: var(--soft-green); border-color: #bbf7d0; }
+        .ocr-hint-chip.yellow { background: var(--soft-amber); border-color: #fde68a; }
+        .ocr-hint-chip.red { background: var(--soft-red); border-color: #fecaca; }
+
+        .btn-export {
+            flex: 1 1 180px; padding: 12px 16px; color: white; background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%);
+        }
+
+        .btn-json {
+            flex: 1 1 180px; padding: 12px 16px; color: white; background: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%);
+        }
+
+        .empty-state { text-align: center; color: #94a3b8; padding: 34px 18px; }
+        .empty-state .big { font-size: 3rem; margin-bottom: 10px; }
+
+        footer { text-align: center; color: rgba(255, 255, 255, 0.78); margin-top: 24px; font-size: 0.92rem; }
+    </style>
+</head>
+<body>
+    <div class="shell">
+        <div class="hero">
+            <div>
+                <h1>Rechnungs-OCR + LLM-Extraktionssystem</h1>
+                <p>Lade Steuerrechnungen als Bild oder PDF hoch, lasse OCR und strukturierte LLM-Extraktion automatisch ausführen und sieh die Ergebnisse in einer übersichtlichen Berichtsdarstellung. Die Ansicht mit Gruppen, Positionstabelle und Export-Button ist bereits integriert.</p>
+            </div>
+            <div class="hero-badges">
+                <span class="pill">PaddleOCR + GPU</span>
+                <span class="pill">Mistral / Ollama</span>
+                <span class="pill">JSON-Export</span>
+            </div>
+        </div>
+
+        <div class="grid">
+            <section class="card">
+                <div class="card-header">
+                    <h2>Rechnung hochladen</h2>
+                    <div class="sub">Klicke zum Auswählen oder ziehe eine PDF-, JPG-, JPEG- oder PNG-Datei hierher. Nach der Verarbeitung erscheinen strukturierte Karten, Positionen und Export-Buttons rechts.</div>
+                </div>
+                <div class="card-body">
+                    <div class="upload-area" id="uploadArea">
+                        <div class="upload-icon">📄</div>
+                        <div class="upload-title">Zum Importieren klicken oder ziehen</div>
+                        <div class="upload-desc">Empfohlen wird ein klares Rechnungsbild; mehrseitige PDFs können ebenfalls direkt hochgeladen werden.</div>
+                    </div>
+                    <input type="file" id="fileInput" accept=".pdf,.jpg,.jpeg,.png">
+
+                    <div class="file-chip" id="fileInfo"><strong id="fileName"></strong></div>
+
+                    <div class="controls">
+                        <button class="btn-primary" id="uploadButton" disabled>Extraktion starten</button>
+                        <button class="btn-secondary" id="clearButton">Leeren</button>
+                    </div>
+
+                    <div class="progress-wrap" id="progressContainer">
+                        <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+                        <div class="progress-text" id="progressText">Verarbeitung wird vorbereitet...</div>
+                    </div>
+
+                    <div class="notice" id="infoPanel"></div>
+                    <div class="error" id="errorMessage"></div>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="results-shell" id="results">
+                    <div class="results-top">
+                        <div class="result-status-row">
+                            <div class="result-title">
+                                <div class="headline" id="resultHeadline">Extraktionsergebnis</div>
+                                <div class="meta" id="resultMeta">Nach dem Hochladen werden Rechnungsnummer, Datum, Beträge, Status und Vertrauenswert hier angezeigt.</div>
+                            </div>
+                            <div class="status-badge" id="statusBadge"></div>
+                        </div>
+
+                        <div class="summary-strip" id="summaryStrip"></div>
+                    </div>
+
+                    <div class="dashboard">
+                        <div class="panel">
+                            <div class="section-title">
+                                <h3>Grundinformationen</h3>
+                                <span>Rechnungsübersicht</span>
+                            </div>
+                            <div class="info-grid" id="basicInfoGrid"></div>
+                        </div>
+
+                        <div class="two-col">
+                            <div class="party-card">
+                                <div class="party-head"><div class="icon">🧾</div><h4>Rechnungssteller</h4></div>
+                                <div class="party-lines" id="issuerCard"></div>
+                            </div>
+
+                            <div class="party-card">
+                                <div class="party-head"><div class="icon">👤</div><h4>Rechnungsempfänger</h4></div>
+                                <div class="party-lines" id="customerCard"></div>
+                            </div>
+                        </div>
+
+                        <div class="panel">
+                            <div class="section-title"><h3>Positionen</h3><span>line_items</span></div>
+                            <div class="table-wrap" id="positionsWrap"></div>
+                        </div>
+
+                        <div class="panel">
+                            <div class="section-title"><h3>Beträge</h3><span>Betragsübersicht</span></div>
+                            <div class="amount-grid" id="amountGrid"></div>
+                        </div>
+
+                        <div class="panel">
+                            <div class="section-title"><h3>Zahlungsinformationen</h3><span>Zahlung und Notizen</span></div>
+                            <div class="info-grid" id="paymentInfoGrid"></div>
+                        </div>
+
+                        <div class="panel">
+                            <div class="section-title"><h3>Rohdaten</h3><span>OCR / JSON</span></div>
+
+                            <div class="tabs">
+                                <button class="tab-button active" data-tab="visual">Visualisierung</button>
+                                <button class="tab-button" data-tab="ocr">OCR-Text</button>
+                                <button class="tab-button" data-tab="json">JSON-Daten</button>
+                            </div>
+
+                            <div class="tab-content active" id="visual-tab">
+                                <div class="actions">
+                                    <button class="btn-export" id="exportJsonBtn">JSON herunterladen</button>
+                                    <button class="btn-json" id="copyJsonBtn">JSON kopieren</button>
+                                </div>
+                                <div style="margin-top: 10px; color: #64748b; font-size: 0.88rem; line-height: 1.5;">
+                                    Hinweis: Der JSON-Export verwendet deutsche Feldnamen für eine bessere Lesbarkeit.
+                                </div>
+                                <div class="analysis-grid">
+                                    <div class="analysis-panel">
+                                        <div class="section-title"><h3>KI-Erklärung</h3><span>Warum dieser Score?</span></div>
+                                        <div class="analysis-summary">
+                                            <div id="analysisSummary" style="margin-bottom: 12px; line-height:1.5;">Noch keine Analyse verfügbar.</div>
+                                            <div id="analysisHighlights" style="margin-bottom: 10px; padding:10px; background:#f0f9ff; border-left:3px solid #2563eb; border-radius:4px; font-size:0.92rem;"></div>
+                                            <div id="analysisWarnings" style="margin-bottom: 10px; padding:10px; background:#fff5f5; border-left:3px solid #dc2626; border-radius:4px; font-size:0.92rem;"></div>
+                                            <details style="margin-top:8px; font-size:0.9rem;">
+                                                <summary style="cursor:pointer; color:#2563eb; font-weight:600;">🔍 Detaillierte Feldanalyse anzeigen</summary>
+                                                <div id="analysisDetails" style="margin-top:10px; padding:10px; background:#f8f8f8; border-radius:4px;"></div>
+                                            </details>
+                                            <div id="analysisRecommendations" style="margin-top:8px; padding:10px; background:#fffaf0; border-left:3px solid #f59e0b; border-radius:4px; font-size:0.9rem;"></div>
+                                            <div id="analysisAuditTrail" style="margin-top:8px; font-size:0.8rem; color:#64748b;"></div>
+                                        </div>
+                                    </div>
+                                    <div class="analysis-panel">
+                                        <div class="section-title"><h3>Feldvertrauen</h3><span>Grün / Gelb / Rot</span></div>
+                                        <div class="field-confidence-grid" id="fieldConfidenceGrid"></div>
+                                    </div>
+                                </div>
+
+                                <div class="analysis-panel">
+                                    <div class="section-title"><h3>AI-Revisionslog</h3><span>Kurze Prüfschritte</span></div>
+                                    <div class="reasoning-log" id="reasoningLog"></div>
+                                </div>
+
+                                <div class="analysis-panel">
+                                    <div class="section-title"><h3>Dokumentvorschau</h3><span>OCR-Boxen aus dem Beleg</span></div>
+                                    <div class="preview-stage">
+                                        <canvas id="previewCanvas"></canvas>
+                                        <div class="preview-fallback" id="previewFallback">Lade ein Bild hoch, um die OCR-Boxen hier zu sehen. Für PDFs bleibt die Heatmap-Liste sichtbar.</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="tab-content" id="ocr-tab">
+                                <div class="ocr-text" id="ocrText"></div>
+                            </div>
+
+                            <div class="tab-content" id="json-tab">
+                                <div class="json-text" id="jsonData"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="empty-state" id="noResultsHint">
+                        <div class="big">👆</div>
+                        <div>Bitte lade zuerst links eine Rechnung hoch. Rechts wird dann automatisch eine strukturierte Ergebnisansicht angezeigt.</div>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <footer>Version 1.1 | Powered by PaddleOCR + Mistral LLM</footer>
+    </div>
+
+    <script>
+        const API_BASE_URL = 'http://127.0.0.1:8000';
+        let currentFile = null;
+        let currentFileUrl = null;
+        let currentResult = null;
+
+        const uploadArea = document.getElementById('uploadArea');
+        const fileInput = document.getElementById('fileInput');
+        const fileInfo = document.getElementById('fileInfo');
+        const fileName = document.getElementById('fileName');
+        const uploadButton = document.getElementById('uploadButton');
+        const clearButton = document.getElementById('clearButton');
+        const progressContainer = document.getElementById('progressContainer');
+        const progressFill = document.getElementById('progressFill');
+        const progressText = document.getElementById('progressText');
+        const errorMessage = document.getElementById('errorMessage');
+        const results = document.getElementById('results');
+        const noResultsHint = document.getElementById('noResultsHint');
+        const statusBadge = document.getElementById('statusBadge');
+        const infoPanel = document.getElementById('infoPanel');
+
+        uploadArea.addEventListener('click', () => fileInput.click());
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.classList.add('dragover');
+        });
+        uploadArea.addEventListener('dragleave', () => uploadArea.classList.remove('dragover'));
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.classList.remove('dragover');
+            handleFileSelect(e.dataTransfer.files[0]);
+        });
+
+        fileInput.addEventListener('change', (e) => handleFileSelect(e.target.files[0]));
+        clearButton.addEventListener('click', clearAll);
+        uploadButton.addEventListener('click', uploadAndProcess);
+
+        document.querySelectorAll('.tab-button').forEach((button) => {
+            button.addEventListener('click', () => {
+                document.querySelectorAll('.tab-button').forEach((btn) => btn.classList.remove('active'));
+                document.querySelectorAll('.tab-content').forEach((tab) => tab.classList.remove('active'));
+                button.classList.add('active');
+                document.getElementById(`${button.dataset.tab}-tab`).classList.add('active');
+            });
+        });
+
+        document.getElementById('exportJsonBtn').addEventListener('click', () => {
+            if (!currentResult) return;
+            const translatedResult = localizeJsonForDisplay(currentResult);
+            const blob = new Blob([JSON.stringify(translatedResult, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `rechnungs_ergebnis_${Date.now()}.json`;
+            link.click();
+            URL.revokeObjectURL(url);
+        });
+
+        document.getElementById('copyJsonBtn').addEventListener('click', async () => {
+            if (!currentResult) return;
+            await navigator.clipboard.writeText(JSON.stringify(localizeJsonForDisplay(currentResult), null, 2));
+            showNotice('JSON wurde in die Zwischenablage kopiert');
+        });
+
+        function handleFileSelect(file) {
+            if (!file) return;
+            const validTypes = ['application/pdf', 'image/jpeg', 'image/png'];
+            if (!validTypes.includes(file.type)) {
+                showError('Nur PDF-, JPG- und PNG-Formate werden unterstützt');
+                return;
+            }
+            if (file.size > 50 * 1024 * 1024) {
+                showError('Die Dateigröße darf 50 MB nicht überschreiten');
+                return;
+            }
+            if (currentFileUrl) {
+                URL.revokeObjectURL(currentFileUrl);
+            }
+            currentFile = file;
+            currentFileUrl = URL.createObjectURL(file);
+            fileName.textContent = `Ausgewählt: ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`;
+            fileInfo.classList.add('show');
+            uploadButton.disabled = false;
+            clearError();
+            renderDocumentPreview(null);
+        }
+
+        function clearAll() {
+            if (currentFileUrl) {
+                URL.revokeObjectURL(currentFileUrl);
+                currentFileUrl = null;
+            }
+            currentFile = null;
+            currentResult = null;
+            fileInput.value = '';
+            fileInfo.classList.remove('show');
+            uploadButton.disabled = true;
+            progressContainer.classList.remove('show');
+            results.classList.remove('show');
+            noResultsHint.style.display = 'block';
+            document.getElementById('analysisSummary').textContent = 'Noch keine Analyse verfügbar.';
+            document.getElementById('fieldConfidenceGrid').innerHTML = '';
+            document.getElementById('reasoningLog').innerHTML = '';
+            renderDocumentPreview(null);
+            clearError();
+        }
+
+        async function uploadAndProcess() {
+            if (!currentFile) return;
+
+            uploadButton.disabled = true;
+            progressContainer.classList.add('show');
+            clearError();
+
+            const formData = new FormData();
+            formData.append('file', currentFile);
+            formData.append('user_id', 'web-user');
+            formData.append('batch_id', String(Date.now()));
+
+            try {
+                progressFill.style.width = '22%';
+                progressText.textContent = 'Datei wird hochgeladen...';
+
+                const response = await fetch(`${API_BASE_URL}/extract-invoice`, {
+                    method: 'POST',
+                    body: formData
+                });
+
+                progressFill.style.width = '68%';
+                progressText.textContent = 'Erkennung und Aufbereitung läuft...';
+
+                if (!response.ok) {
+                    let message = 'Verarbeitung fehlgeschlagen';
+                    try {
+                        const error = await response.json();
+                        message = error.detail || message;
+                    } catch (_) {}
+                    throw new Error(message);
+                }
+
+                const result = await response.json();
+                currentResult = result;
+
+                progressFill.style.width = '100%';
+                progressText.textContent = 'Abgeschlossen';
+
+                renderResult(result);
+                setTimeout(() => { progressContainer.classList.remove('show'); }, 400);
+            } catch (error) {
+                progressContainer.classList.remove('show');
+                showError(error.message || 'Netzwerkfehler. Bitte prüfe, ob der Backend-Dienst läuft.');
+            } finally {
+                uploadButton.disabled = false;
+            }
+        }
+
+        function renderResult(result) {
+            noResultsHint.style.display = 'none';
+            results.classList.add('show');
+
+            const status = result.status || 'partial';
+            statusBadge.className = `status-badge status-${status}`;
+            statusBadge.textContent = status === 'success' ? 'Erfolgreich' : status === 'partial' ? 'Teilweise erfolgreich' : 'Fehlgeschlagen';
+
+            const invoiceData = result.invoice_data || {};
+            const ocrResult = result.ocr_result || {};
+            const analysis = result.analysis || {};
+            const llmConfidenceFallback = deriveLlmConfidenceFromAnalysis(analysis);
+            const ocrConfidenceValue = result.ocr_confidence_score ?? ocrResult.confidence;
+            const llmConfidenceValue = result.llm_confidence_score ?? llmConfidenceFallback;
+            const pipelineConfidenceValue = derivePipelineConfidence(
+                ocrConfidenceValue,
+                llmConfidenceValue,
+                analysis.validation_notes,
+                result.pipeline_confidence_score ?? result.confidence_score ?? ocrResult.confidence
+            );
+
+            const headline = invoiceData.invoice_number || result.extraction_id || 'Extraktionsergebnis';
+            document.getElementById('resultHeadline').textContent = `Rechnungsnummer: ${headline}`;
+            document.getElementById('resultMeta').textContent = `Extraktions-ID: ${result.extraction_id} · Verarbeitungsdauer: ${(result.processing_time_ms || 0).toFixed(0)} ms`;
+
+            document.getElementById('summaryStrip').innerHTML = [
+                buildSummaryCard('Rechnungsnummer', invoiceData.invoice_number),
+                buildSummaryCard('Rechnungsdatum', invoiceData.invoice_date),
+                buildSummaryCard('Gesamtbetrag', formatCurrency(invoiceData.total_gross, invoiceData.currency)),
+                buildSummaryCard('Vertrauen', formatConfidence(pipelineConfidenceValue))
+            ].join('');
+
+            document.getElementById('basicInfoGrid').innerHTML = [
+                buildKV('Rechnungsnummer', invoiceData.invoice_number),
+                buildKV('Rechnungsdatum', invoiceData.invoice_date),
+                buildKV('Fälligkeitsdatum', invoiceData.due_date),
+                buildKV('Leistungsdatum', invoiceData.service_date),
+                buildKV('Währung', invoiceData.currency),
+                buildKV('Bestellnummer', invoiceData.order_number),
+                buildKV('Lieferscheinnummer', invoiceData.delivery_note_number),
+                buildKV('OCR-Score', ocrConfidenceValue),
+                buildKV('LLM-Score', llmConfidenceValue),
+                buildKV('Pipeline-Score', pipelineConfidenceValue)
+            ].join('');
+
+            document.getElementById('issuerCard').innerHTML = renderPartyLines(invoiceData.issuer || {}, true);
+            document.getElementById('customerCard').innerHTML = renderPartyLines(invoiceData.customer || {}, false);
+            document.getElementById('positionsWrap').innerHTML = renderPositionsTable(invoiceData.line_items || []);
+            document.getElementById('amountGrid').innerHTML = renderAmountCards(invoiceData);
+            document.getElementById('paymentInfoGrid').innerHTML = [
+                buildKV('IBAN', invoiceData.iban),
+                buildKV('BIC', invoiceData.bic),
+                buildKV('Zahlungsbedingungen', invoiceData.payment_terms),
+                buildKV('Notizen', invoiceData.notes)
+            ].join('');
+
+            document.getElementById('ocrText').textContent = ocrResult.raw_text || 'Kein OCR-Text verfügbar';
+            document.getElementById('jsonData').textContent = JSON.stringify(localizeJsonForDisplay(result), null, 2);
+
+            const confidence = Number(pipelineConfidenceValue ?? 0);
+            const confidenceText = confidence >= 0.8 ? 'hoch' : confidence >= 0.6 ? 'mittel' : 'niedrig';
+            const confidenceClass = confidence >= 0.8 ? 'confidence-high' : confidence >= 0.6 ? 'confidence-medium' : 'confidence-low';
+            const summaryText = analysis.summary || analysis.explanation || buildFallbackExplanation(confidence, invoiceData, ocrResult);
+            const summaryCards = document.getElementById('summaryStrip').querySelectorAll('.summary-card');
+            if (summaryCards[3]) {
+                summaryCards[3].innerHTML = `
+                    <div class="label">Vertrauen</div>
+                    <div class="value"><span class="confidence-badge ${confidenceClass}" title="${escapeHtml(summaryText)}">${confidenceText} ${(confidence * 100).toFixed(0)}%</span></div>
+                `;
+                summaryCards[3].title = summaryText;
+            }
+
+            document.getElementById('analysisSummary').textContent = summaryText;
+            renderAnalysisHighlights(analysis, invoiceData);
+            renderAnalysisWarnings(analysis);
+            renderAnalysisDetails(analysis);
+            renderAnalysisRecommendations(analysis);
+            renderAuditTrail(analysis);
+            renderFieldConfidenceGrid(analysis.field_confidences || [], result);
+            renderReasoningLog(analysis.reasoning_steps || [], analysis.validation_notes || [], invoiceData, ocrResult);
+            renderDocumentPreview(result);
+
+            showNotice(`Erkennung abgeschlossen: ${(invoiceData.line_items || []).length} Positionen, OCR-Seiten ${ocrResult.page_count ?? 1}`);
+        }
+
+        function buildFallbackExplanation(confidence, invoiceData, ocrResult) {
+            if (confidence >= 0.85) {
+                return `Hohe Übereinstimmung: Die zentralen Felder wirken konsistent und der OCR-Text enthält genügend Belege.`;
+            }
+            if (confidence >= 0.6) {
+                return `Mittlere Sicherheit: Die Extraktion ist brauchbar, aber einzelne Felder sollten vor der Buchung geprüft werden.`;
+            }
+            return `Niedrige Sicherheit: Es fehlen Belege oder die Betragslogik ist nicht vollständig konsistent. Bitte manuell prüfen.`;
+        }
+
+        function renderFieldConfidenceGrid(fieldConfidences, result) {
+            const host = document.getElementById('fieldConfidenceGrid');
+            const invoiceData = result.invoice_data || {};
+            if (!fieldConfidences || !fieldConfidences.length) {
+                host.innerHTML = '<div style="color:#64748b;">Keine Feld-Konfidenzen verfügbar.</div>';
+                return;
+            }
+
+            const rows = fieldConfidences.map((item) => {
+                const confidence = Number(item.confidence ?? 0);
+                const labelClass = item.label || (confidence >= 0.85 ? 'green' : confidence >= 0.65 ? 'yellow' : 'red');
+                const prettyField = prettifyFieldName(item.field);
+                const reason = item.reason || 'Keine zusätzliche Begründung verfügbar.';
+                const evidence = item.evidence_text || inferEvidenceForField(item.field, invoiceData) || '';
+                return `
+                    <div class="field-confidence-card ${labelClass}" title="${escapeHtml(reason)}">
+                        <div class="field-confidence-top">
+                            <div class="name">${escapeHtml(prettyField)}</div>
+                            <div class="score">${(confidence * 100).toFixed(0)}%</div>
+                        </div>
+                        <div class="field-confidence-reason">${escapeHtml(reason)}</div>
+                        <div class="field-confidence-evidence">${escapeHtml(evidence ? `Beleg: ${evidence}` : 'Beleg: nicht explizit markiert')}</div>
+                    </div>
+                `;
+            });
+
+            host.innerHTML = rows.join('');
+        }
+
+        function renderReasoningLog(reasoningSteps, validationNotes, invoiceData, ocrResult) {
+            const host = document.getElementById('reasoningLog');
+            const items = [];
+
+            if (Array.isArray(reasoningSteps) && reasoningSteps.length) {
+                items.push(...reasoningSteps.map((step) => ({ text: step, kind: /⚠|warn|prüf|abweich/i.test(step) ? 'warn' : 'good' })));
+            }
+
+            if (!items.length) {
+                items.push({ text: 'Keine expliziten reasoning_steps vom Modell erhalten; es werden nur Basisprüfungen angezeigt.', kind: 'warn' });
+            }
+
+            const subtotal = Number(invoiceData.subtotal_net);
+            const tax = Number(invoiceData.tax_amount);
+            const total = Number(invoiceData.total_gross);
+            if (!Number.isNaN(subtotal) && !Number.isNaN(tax) && !Number.isNaN(total)) {
+                const expected = subtotal + tax;
+                const matches = Math.abs(expected - total) <= 0.05;
+                items.push({
+                    text: matches
+                        ? `✅ Rechencheck: ${subtotal.toFixed(2)} + ${tax.toFixed(2)} = ${total.toFixed(2)}`
+                        : `⚠️ Rechencheck: ${subtotal.toFixed(2)} + ${tax.toFixed(2)} ≠ ${total.toFixed(2)}`,
+                    kind: matches ? 'good' : 'warn'
+                });
+            }
+
+            if (Array.isArray(validationNotes) && validationNotes.length) {
+                validationNotes.forEach((note) => items.push({ text: `⚠️ ${note}`, kind: 'warn' }));
+            }
+
+            host.innerHTML = items.map((item) => `
+                <div class="reasoning-item ${item.kind}">
+                    <div class="reasoning-icon">${item.kind === 'good' ? '✓' : '!'}</div>
+                    <div class="reasoning-text">${escapeHtml(item.text)}</div>
+                </div>
+            `).join('');
+        }
+
+        function renderAnalysisHighlights(analysis, invoiceData) {
+            const host = document.getElementById('analysisHighlights');
+            if (!analysis || !analysis.field_confidences) { host.innerHTML = ''; return; }
+            const high = (analysis.field_confidences || []).filter(f => f.confidence >= 0.85 && !f.is_missing);
+            if (!high.length) { host.innerHTML = ''; return; }
+            const names = high.slice(0,5).map(f => prettifyFieldName(f.field)).join(', ');
+            host.innerHTML = `✅ <strong>Hohe Zuverlässigkeit:</strong> ${escapeHtml(names)}.`;
+        }
+
+        function renderAnalysisWarnings(analysis) {
+            const host = document.getElementById('analysisWarnings');
+            if (!analysis) { host.innerHTML = ''; return; }
+            const warnings = [];
+            if (analysis.validation_notes && analysis.validation_notes.length) warnings.push(...analysis.validation_notes.slice(0,3));
+            const low = (analysis.field_confidences || []).filter(f => f.confidence < 0.65 && !f.is_missing);
+            if (low.length) warnings.push(`Niedrige Sicherheit für ${low.slice(0,3).map(f=>prettifyFieldName(f.field)).join(', ')}.`);
+            if (!warnings.length) { host.innerHTML = ''; return; }
+            host.innerHTML = warnings.map(w => `⚠️ ${escapeHtml(w)}`).join('<br>');
+        }
+
+        function renderAnalysisDetails(analysis) {
+            const host = document.getElementById('analysisDetails');
+            if (!analysis || !analysis.field_confidences) { host.innerHTML = '<p>Keine Felddetails verfügbar.</p>'; return; }
+            const groups = {
+                confirmed: (analysis.field_confidences || []).filter(f => f.confidence >= 0.85 && !f.is_missing),
+                review: (analysis.field_confidences || []).filter(f => f.confidence >= 0.65 && f.confidence < 0.85 && !f.is_missing),
+                critical: (analysis.field_confidences || []).filter(f => f.confidence < 0.65 && !f.is_missing),
+                missing: (analysis.field_confidences || []).filter(f => f.is_missing)
+            };
+            let html = '';
+            for (const [label, items] of Object.entries(groups)) {
+                if (!items.length) continue;
+                const title = label === 'confirmed' ? '✅ Bestätigt (≥85%)' : label === 'review' ? '⚠️ Prüfbedürftig (65-85%)' : label === 'critical' ? '❌ Unsicher (<65%)' : '⊘ Nicht vorhanden';
+                html += `<div style="margin:8px 0;"><strong>${title}</strong>`;
+                items.forEach(f => {
+                    const score = Math.round((f.confidence||0)*100);
+                    const reason = f.reason || 'Keine Begründung';
+                    const evidence = f.evidence_text ? ` — Beleg: ${escapeHtml(f.evidence_text)}` : '';
+                    html += `<div style="margin:6px 0 6px 18px; color:#334155; font-size:0.9rem;">${escapeHtml(prettifyFieldName(f.field))}: ${score}% — ${escapeHtml(reason)}${evidence}</div>`;
+                });
+                html += `</div>`;
+            }
+            host.innerHTML = html;
+        }
+
+        function renderAnalysisRecommendations(analysis) {
+            const host = document.getElementById('analysisRecommendations');
+            if (!analysis || !analysis.recommendations) { host.innerHTML = ''; return; }
+            const recs = Array.isArray(analysis.recommendations) ? analysis.recommendations : [analysis.recommendations];
+            host.innerHTML = `<strong>Empfehlungen:</strong><div style="margin-top:6px;">${recs.map(r=>`- ${escapeHtml(r)}`).join('<br>')}</div>`;
+        }
+
+        function renderAuditTrail(analysis) {
+            const host = document.getElementById('analysisAuditTrail');
+            if (!analysis || !analysis.audit_trail) { host.innerHTML = ''; return; }
+            const at = analysis.audit_trail;
+            host.innerHTML = `Modell: ${escapeHtml(at.model||'n/a')} · Temp: ${escapeHtml(String(at.temperature||''))} · Seed: ${escapeHtml(String(at.seed||''))} · ${escapeHtml(at.timestamp||'')}`;
+        }
+
+        function renderDocumentPreview(result) {
+            const canvas = document.getElementById('previewCanvas');
+            const fallback = document.getElementById('previewFallback');
+            if (!canvas || !fallback) return;
+
+            if (!currentFile || !currentFile.type.startsWith('image/')) {
+                canvas.width = 0;
+                canvas.height = 0;
+                fallback.style.display = 'grid';
+                fallback.textContent = currentFile
+                    ? 'Für PDF-Dateien wird hier die textbasierte Feld-Heatmap angezeigt. Öffne das Bild im OCR-Text oder lade ein Bild, um Boxen zu sehen.'
+                    : 'Lade ein Bild hoch, um die OCR-Boxen hier zu sehen.';
+                return;
+            }
+
+            const imageUrl = currentFileUrl;
+            if (!imageUrl) return;
+
+            const img = new Image();
+            img.onload = () => {
+                const maxWidth = canvas.parentElement.clientWidth || img.naturalWidth;
+                const scale = Math.min(1, maxWidth / img.naturalWidth);
+                canvas.width = Math.floor(img.naturalWidth * scale);
+                canvas.height = Math.floor(img.naturalHeight * scale);
+                const ctx = canvas.getContext('2d');
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+                fallback.style.display = 'none';
+
+                const blocks = (result && result.ocr_result && result.ocr_result.text_blocks) || [];
+                const highlights = buildFieldHighlights(result, blocks);
+
+                blocks.forEach((block) => {
+                    const rect = normalizeBlockRect(block.bbox, img.naturalWidth, img.naturalHeight, canvas.width, canvas.height);
+                    if (!rect) return;
+                    const highlight = highlights.find((item) => item.textMatches(block.text));
+                    const color = highlight ? highlight.color : 'rgba(59, 130, 246, 0.45)';
+                    ctx.strokeStyle = color;
+                    ctx.fillStyle = color.replace('0.45', '0.12');
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+                    ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+                });
+
+                if (!blocks.length) {
+                    fallback.style.display = 'grid';
+                    fallback.textContent = 'Keine OCR-Boxen verfügbar.';
+                }
+            };
+            img.onerror = () => {
+                fallback.style.display = 'grid';
+                fallback.textContent = 'Vorschau konnte nicht geladen werden.';
+            };
+            img.src = imageUrl;
+        }
+
+        function buildFieldHighlights(result, blocks) {
+            const invoiceData = result.invoice_data || {};
+            const fieldConfidences = (result.analysis && result.analysis.field_confidences) || [];
+
+            return fieldConfidences.map((item) => {
+                const labelClass = item.label || 'yellow';
+                const color = labelClass === 'green' ? 'rgba(22, 163, 74, 0.45)' : labelClass === 'red' ? 'rgba(220, 38, 38, 0.45)' : 'rgba(245, 158, 11, 0.45)';
+                const evidence = item.evidence_text || inferEvidenceForField(item.field, invoiceData) || '';
+                const normalizedEvidence = normalizePreviewText(evidence);
+                return {
+                    color,
+                    textMatches: (text) => {
+                        if (!normalizedEvidence) return false;
+                        return normalizePreviewText(text).includes(normalizedEvidence) || normalizedEvidence.includes(normalizePreviewText(text));
+                    }
+                };
+            });
+        }
+
+        function normalizeBlockRect(bbox, imageWidth, imageHeight, canvasWidth, canvasHeight) {
+            if (!bbox || !Array.isArray(bbox) || bbox.length < 4) return null;
+            const xs = bbox.map((point) => Number(point[0]));
+            const ys = bbox.map((point) => Number(point[1]));
+            if (xs.some((value) => Number.isNaN(value)) || ys.some((value) => Number.isNaN(value))) return null;
+            const minX = Math.min(...xs);
+            const maxX = Math.max(...xs);
+            const minY = Math.min(...ys);
+            const maxY = Math.max(...ys);
+            const scaleX = canvasWidth / imageWidth;
+            const scaleY = canvasHeight / imageHeight;
+            return {
+                x: minX * scaleX,
+                y: minY * scaleY,
+                w: (maxX - minX) * scaleX,
+                h: (maxY - minY) * scaleY,
+            };
+        }
+
+        function inferEvidenceForField(field, invoiceData) {
+            const paths = {
+                'invoice_number': invoiceData.invoice_number,
+                'invoice_date': invoiceData.invoice_date,
+                'due_date': invoiceData.due_date,
+                'service_date': invoiceData.service_date,
+                'subtotal_net': invoiceData.subtotal_net,
+                'tax_amount': invoiceData.tax_amount,
+                'tax_rate': invoiceData.tax_rate,
+                'total_gross': invoiceData.total_gross,
+                'iban': invoiceData.iban,
+                'bic': invoiceData.bic,
+                'issuer.name': invoiceData.issuer && invoiceData.issuer.name,
+                'customer.name': invoiceData.customer && invoiceData.customer.name,
+            };
+            return formatPlain(paths[field]);
+        }
+
+        function normalizePreviewText(value) {
+            return String(value || '')
+                .toLowerCase()
+                .replace(/\s+/g, '')
+                .replace(/€/g, '')
+                .replace(/,/g, '.');
+        }
+
+        function prettifyFieldName(field) {
+            return String(field || '')
+                .replace(/^issuer\./, 'Rechnungssteller: ')
+                .replace(/^customer\./, 'Rechnungsempfänger: ')
+                .replace(/_/g, ' ')
+                .replace(/\b\w/g, (c) => c.toUpperCase());
+        }
+
+        function deriveLlmConfidenceFromAnalysis(analysis) {
+            const fieldConfidences = (analysis && analysis.field_confidences) || [];
+            if (!Array.isArray(fieldConfidences) || !fieldConfidences.length) return null;
+            const scores = fieldConfidences
+                .filter((item) => !item.is_missing)
+                .map((item) => Number(item.confidence))
+                .filter((value) => Number.isFinite(value));
+            if (!scores.length) return null;
+            return scores.reduce((sum, value) => sum + value, 0) / scores.length;
+        }
+
+        function derivePipelineConfidence(ocrConfidence, llmConfidence, validationNotes, fallbackValue) {
+            const ocr = Number(ocrConfidence);
+            const llm = Number(llmConfidence);
+            const hasOcr = Number.isFinite(ocr);
+            const hasLlm = Number.isFinite(llm);
+            const penalty = Array.isArray(validationNotes) ? Math.min(0.25, 0.05 * validationNotes.length) : 0;
+
+            let score = null;
+            if (hasOcr && hasLlm) {
+                score = (0.4 * ocr) + (0.6 * llm) - penalty;
+            } else if (hasLlm) {
+                score = llm - penalty;
+            } else if (hasOcr) {
+                score = ocr - penalty;
+            } else {
+                const fallback = Number(fallbackValue);
+                score = Number.isFinite(fallback) ? fallback : null;
+            }
+
+            if (score === null) return null;
+            return Math.max(0, Math.min(1, score));
+        }
+
+        function buildSummaryCard(label, value) {
+            return `
+                <div class="summary-card">
+                    <div class="label">${label}</div>
+                    <div class="value">${escapeHtml(formatPlain(value))}</div>
+                </div>
+            `;
+        }
+
+        function buildKV(label, value) {
+            return `
+                <div class="kv-card">
+                    <div class="k">${label}</div>
+                    <div class="v">${escapeHtml(formatPlain(value))}</div>
+                </div>
+            `;
+        }
+
+        function renderPartyLines(party, isIssuer) {
+            const items = [
+                ['Name', party.name],
+                ['Adresse', party.address],
+                ['Ort', joinCityCountry(party.city, party.postal_code, party.country)],
+                ['Steuernummer', party.tax_id],
+                ['E-Mail', party.email],
+                ['Telefon', party.phone]
+            ];
+
+            return items.map(([key, value]) => `
+                <div class="party-line">
+                    <div class="key">${key}</div>
+                    <div class="val">${escapeHtml(formatPlain(value))}</div>
+                </div>
+            `).join('') || `<div class="party-line"><div class="key">${isIssuer ? 'Rechnungssteller' : 'Rechnungsempfänger'}</div><div class="val">N/A</div></div>`;
+        }
+
+        function renderPositionsTable(items) {
+            if (!items || !items.length) {
+                return '<div style="padding: 18px; color: #64748b;">Keine Positionen erkannt</div>';
+            }
+
+            const rows = items.map((item, index) => `
+                <tr>
+                    <td>${item.position_number ?? index + 1}</td>
+                    <td>${escapeHtml(formatPlain(item.description))}</td>
+                    <td>${escapeHtml(formatPlain(item.quantity))}</td>
+                    <td>${escapeHtml(formatPlain(item.unit))}</td>
+                    <td>${escapeHtml(formatCurrency(item.unit_price, null))}</td>
+                    <td>${escapeHtml(formatCurrency(item.total_price, null))}</td>
+                </tr>
+            `).join('');
+
+            return `
+                <table>
+                    <thead>
+                        <tr>
+                            <th style="width:80px;">#</th>
+                            <th>Beschreibung</th>
+                            <th style="width:100px;">Menge</th>
+                            <th style="width:90px;">Einheit</th>
+                            <th style="width:140px;">Einzelpreis</th>
+                            <th style="width:140px;">Gesamtpreis</th>
+                        </tr>
+                    </thead>
+                    <tbody>${rows}</tbody>
+                </table>
+            `;
+        }
+
+        function renderAmountCards(data) {
+            const values = [
+                ['Nettobetrag', formatCurrency(data.subtotal_net, data.currency)],
+                ['Umsatzsteuer', formatCurrency(data.tax_amount, data.currency)],
+                ['Steuersatz', formatRate(data.tax_rate)],
+                ['Bruttobetrag', formatCurrency(data.total_gross, data.currency)]
+            ];
+
+            return values.map(([k, v]) => `
+                <div class="amount-card">
+                    <div class="line"><div class="k">${k}</div><div class="v">${escapeHtml(formatPlain(v))}</div></div>
+                </div>
+            `).join('');
+        }
+
+        function formatPlain(value) {
+            if (value === null || value === undefined || value === '') return 'N/A';
+            if (typeof value === 'number') return Number.isInteger(value) ? String(value) : String(value);
+            if (typeof value === 'object') return JSON.stringify(value);
+            return String(value);
+        }
+
+        function formatCurrency(value, currency) {
+            if (value === null || value === undefined || value === '') return 'N/A';
+            const numeric = Number(value);
+            if (Number.isNaN(numeric)) return String(value);
+            const label = currency || 'EUR';
+            return `${numeric.toFixed(2)} ${label}`;
+        }
+
+        function formatRate(value) {
+            if (value === null || value === undefined || value === '') return 'N/A';
+            const numeric = Number(value);
+            if (Number.isNaN(numeric)) return String(value);
+            return `${numeric.toFixed(2)} %`;
+        }
+
+        function formatConfidence(value) {
+            if (value === null || value === undefined || value === '') return 'N/A';
+            const numeric = Number(value);
+            if (Number.isNaN(numeric)) return String(value);
+            return `${(numeric * 100).toFixed(0)}%`;
+        }
+
+        function localizeJsonForDisplay(value) {
+            if (Array.isArray(value)) {
+                return value.map((item) => localizeJsonForDisplay(item));
+            }
+
+            if (value && typeof value === 'object') {
+                const keyMap = {
+                    extraction_id: 'extraktions_id',
+                    status: 'status',
+                    confidence_score: 'vertrauensscore',
+                    ocr_confidence_score: 'ocr_score',
+                    llm_confidence_score: 'llm_score',
+                    pipeline_confidence_score: 'pipeline_score',
+                    processing_time_ms: 'bearbeitungszeit_ms',
+                    invoice_data: 'rechnungsdaten',
+                    ocr_result: 'ocr_ergebnis',
+                    analysis: 'analyse',
+                    raw_text: 'rohtext',
+                    page_count: 'seitenanzahl',
+                    confidence: 'vertrauen',
+                    text_blocks: 'textbausteine',
+                    page_index: 'seitenindex',
+                    bbox: 'umriss',
+                    summary: 'zusammenfassung',
+                    reasoning_steps: 'pruefschritte',
+                    validation_notes: 'validierungshinweise',
+                    field_confidences: 'feldvertrauen',
+                    label: 'label',
+                    reason: 'begruendung',
+                    evidence_text: 'belegtext',
+                    status: 'status',
+                    issuer: 'rechnungssteller',
+                    customer: 'rechnungsempfaenger',
+                    line_items: 'positionsdaten',
+                    invoice_number: 'rechnungsnummer',
+                    invoice_date: 'rechnungsdatum',
+                    due_date: 'faelligkeitsdatum',
+                    service_date: 'leistungsdatum',
+                    currency: 'waehrung',
+                    order_number: 'bestellnummer',
+                    delivery_note_number: 'lieferscheinnummer',
+                    total_gross: 'bruttobetrag',
+                    subtotal_net: 'nettobetrag',
+                    tax_amount: 'umsatzsteuer',
+                    tax_rate: 'steuersatz',
+                    iban: 'iban',
+                    bic: 'bic',
+                    payment_terms: 'zahlungsbedingungen',
+                    notes: 'notizen',
+                    name: 'name',
+                    address: 'adresse',
+                    city: 'stadt',
+                    postal_code: 'postleitzahl',
+                    country: 'land',
+                    tax_id: 'steuernummer',
+                    email: 'email',
+                    phone: 'telefon',
+                    position_number: 'positionsnummer',
+                    description: 'beschreibung',
+                    quantity: 'menge',
+                    unit: 'einheit',
+                    unit_price: 'einzelpreis',
+                    total_price: 'gesamtpreis'
+                };
+
+                return Object.entries(value).reduce((acc, [key, item]) => {
+                    const localizedKey = keyMap[key] || key;
+                    acc[localizedKey] = localizeJsonForDisplay(item);
+                    return acc;
+                }, {});
+            }
+
+            return value;
+        }
+
+        function joinCityCountry(city, postal, country) {
+            const parts = [];
+            if (postal) parts.push(postal);
+            if (city) parts.push(city);
+            if (country) parts.push(country);
+            return parts.length ? parts.join(' ') : 'N/A';
+        }
+
+        function escapeHtml(text) {
+            return String(text)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/\"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function showError(message) {
+            infoPanel.classList.remove('show');
+            errorMessage.textContent = `❌ ${message}`;
+            errorMessage.classList.add('show');
+        }
+
+        function clearError() { errorMessage.classList.remove('show'); }
+
+        function showNotice(message) {
+            errorMessage.classList.remove('show');
+            infoPanel.innerHTML = `<strong>Systemstatus</strong><div>${message}</div>`;
+            infoPanel.classList.add('show');
+        }
+
+        async function checkHealth() {
+            try {
+                const response = await fetch(`${API_BASE_URL}/health`);
+                if (!response.ok) return;
+                const health = await response.json();
+                infoPanel.innerHTML = `<strong>System bereit</strong><div>OCR: ${health.ocr_available ? 'bereit' : 'nicht verfügbar'} · LLM: ${health.llm_available ? 'bereit' : 'nicht verfügbar'} · Datenbank: ${health.database_available ? 'bereit' : 'nicht verfügbar'}</div>`;
+                infoPanel.classList.add('show');
+            } catch (error) {
+                showError('Keine Verbindung zum Backend-Dienst. Bitte prüfe, ob uvicorn gestartet ist.');
+            }
+        }
+
+        checkHealth();
+    </script>
+</body>
+</html>
